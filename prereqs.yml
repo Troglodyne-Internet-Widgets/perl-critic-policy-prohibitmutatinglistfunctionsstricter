@@ -4,3 +4,4 @@
 runtime:
   requires:
     perl: '5.014'
+    Perl::Critic::Distribution: '0.004'
