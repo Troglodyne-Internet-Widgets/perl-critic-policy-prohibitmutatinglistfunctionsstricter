@@ -308,6 +308,10 @@ my $bare_name = sub {
 Those of the core policy, and C<report_unresolved_calls>,
 C<report_postfix_for_calls> and C<allow_calls>.
 
+Returns a list of HashRef, one for each parameter.
+
+    my @parameters = $policy->supported_parameters();
+
 =cut
 
 sub supported_parameters {
@@ -348,6 +352,10 @@ Those of the core policy.
 What the core policy does, and registers C<sub_names_in> with
 L<Perl::Critic::Distribution>, which calls it for each file of a distribution.
 
+Returns Bool, what the core policy returns: true to keep the policy.
+
+    my $enabled = $policy->initialize_if_enabled($config);
+
 =cut
 
 sub initialize_if_enabled {
@@ -371,6 +379,16 @@ sub initialize_if_enabled {
 }
 
 =head3 violates
+
+The violations of the core policy.  If it finds none, a violation for a list
+function whose block or expression changes C<$_>, directly or through a sub
+that it calls.  With C<report_unresolved_calls> or C<report_postfix_for_calls>,
+also a violation for a call that this policy cannot read.
+
+Returns a list of Perl::Critic::Violation objects, which is empty when there is
+nothing to report.
+
+    my @violations = $policy->violates( $elem, $doc );
 
 =cut
 
@@ -432,6 +450,8 @@ C<$mutating_too>, a call of a sub that changes C<$_> counts as well.  Nothing
 inside an element of C<@owned>, from C<topic_owned_in>, counts.  C<$known> is
 from C<known_subs>.
 
+Returns a PPI::Token object, or an empty list when no token is such a call.
+
 =cut
 
 sub first_call {
@@ -452,6 +472,8 @@ sub first_call {
 Whether a token calls a sub or method that C<first_call> counts: one that this
 policy cannot read and C<allow_calls> does not name, or, with
 C<$mutating_too>, a sub that changes C<$_>.  A builtin is not a call.
+
+Returns Bool.
 
 =cut
 
@@ -499,6 +521,10 @@ L<Perl::Critic::Distribution/use_document> holds, they come from what the
 collector kept, through L<Perl::Critic::Distribution/collected_from>, so the
 document is not walked again.
 
+Returns HashRef, with C<packages>, C<mutating> and C<defined>.
+
+    my $known = $policy->known_subs($doc);
+
 =cut
 
 sub known_subs {
@@ -545,6 +571,8 @@ The steps of C<violates>, for its tests.
 
 Whether C<$elem> starts before C<$mark> in the document.
 
+Returns Bool.
+
 =cut
 
 sub precedes {
@@ -560,6 +588,8 @@ sub precedes {
 
 Whether C<$elem>, or a node around it, is in a hash keyed by the address of
 each element.
+
+Returns Bool.
 
 =cut
 
@@ -579,6 +609,8 @@ Whether a call of C<$name> at C<$elem> runs a sub of a set from C<known_subs>:
 one of the document by its name, or one of the distribution by its full name,
 where a bare name is in the package of C<$elem>.
 
+Returns Bool.
+
 =cut
 
 sub calls_sub_in {
@@ -592,8 +624,12 @@ sub calls_sub_in {
 
 =head3 postfix_statement
 
+    my $statement = postfix_statement($elem);
+
 The statement of C<$elem>, when C<$elem> is the C<for> or C<foreach> of a
 postfix C<for>.
+
+Returns a PPI::Statement object, or an empty list for any other element.
 
 =cut
 
@@ -628,6 +664,8 @@ distribution can call a package sub, but not a lexical one:
 C<local> has every sub that changes C<$_>, and every sub, by the name in its
 statement, lexical subs as well.
 
+Returns HashRef, as above.
+
 =cut
 
 sub sub_names_in {
@@ -654,6 +692,8 @@ sub sub_names_in {
 Each sub of a L<Perl::Critic::Document> that has a body, as a pair of its
 statement and its full name.
 
+Returns a list of ArrayRef, each C<[ $statement, $full_name ]>.
+
 =cut
 
 sub subs_in {
@@ -671,6 +711,8 @@ sub subs_in {
 
 Each sub of a L<Perl::Critic::Document> that changes C<$_>, as a pair of its
 statement and its full name.  L</A sub that changes $_> says which.
+
+Returns a list of ArrayRef, each C<[ $statement, $full_name ]>.
 
 =cut
 
@@ -691,7 +733,11 @@ sub mutating_subs_in {
 
 =head3 own_topic_removed
 
+    my $copy = own_topic_removed($block);
+
 A copy of a block without the parts that C<topic_owned_in> finds.
+
+Returns a PPI::Structure::Block object, the copy.
 
 =cut
 
@@ -718,6 +764,8 @@ C<grep EXPR, LIST>, and an inner sub.  The list of a loop or of a list
 function is the caller's, because perl evaluates it before it aliases C<$_>.
 The list functions are those of the core's C<list_funcs> unless
 C<\%list_functions> names others.
+
+Returns a list of PPI::Element objects.
 
 =cut
 
@@ -757,6 +805,9 @@ The parts of the expression of C<map EXPR, LIST> or C<grep EXPR, LIST>, when
 C<$elem> is its C<map> or C<grep>, up to the comma before the list.  None for
 the block form, or for any other word.
 
+Returns a list of PPI::Element objects, which is empty when there is no such
+expression.
+
 =cut
 
 sub expression_of {
@@ -775,10 +826,14 @@ sub expression_of {
 
 =head3 is_sub_header
 
+    my $header = is_sub_header($elem);
+
 Whether an element is one of those that L<PPI> puts between the word
 C<sub> of an anonymous sub and its block: a signature or a prototype, which it
 gives as a L<PPI::Token::Prototype>, and the C<:> and L<PPI::Token::Attribute>
 of each attribute, with a signature after them as a L<PPI::Structure::List>.
+
+Returns Bool.
 
 =cut
 
@@ -793,9 +848,13 @@ sub is_sub_header {
 
 =head3 mutates_topic
 
+    my $mutates = mutates_topic( $block, $doc );
+
 Whether a block changes C<$_>: the core policy's test, and C<chomp;> or
 C<chop;>, which it misses.  C<$doc> is a L<Perl::Critic::Document>, which the
 core test reads a regular expression with.
+
+Returns Bool.
 
 =cut
 
@@ -813,6 +872,8 @@ The statements at the top level of a block, up to and with the first that
 says C<local $_>.  The statements after it run with a C<$_> of the block's
 own.
 
+Returns a list of PPI::Statement objects.
+
 =cut
 
 sub aliased_statements {
@@ -828,8 +889,12 @@ sub aliased_statements {
 
 =head3 localizes_topic
 
+    my $localizes = localizes_topic($statement);
+
 Whether a statement says C<local $_>.  It is not a call of a list function, so
 that its caller can say it inside the block of one.
+
+Returns Bool.
 
 =cut
 
@@ -840,8 +905,12 @@ sub localizes_topic {
 
 =head3 chops_topic
 
+    my $chops = chops_topic($block);
+
 Whether a block calls C<chop> or C<chomp> with no argument, including one that
 ends its statement, as C<chomp;>.
+
+Returns Int, the count of such calls, which is true when there is one.
 
 =cut
 
@@ -856,8 +925,12 @@ sub chops_topic {
 
 =head3 packages_in
 
+    my $packages = packages_in($ppi);
+
 The C<package> statements of a document, in order, for C<package_at>.  A
 document is searched once, and not once for each element.
+
+Returns ArrayRef of PPI::Statement::Package objects.
 
 =cut
 
@@ -872,6 +945,8 @@ sub packages_in {
 
 The package that an element is in: that of the block of a C<package NAME { }>
 around it, or else that of the last C<package NAME;> before it, or C<main>.
+
+Returns Str, the name of the package.
 
 =cut
 
