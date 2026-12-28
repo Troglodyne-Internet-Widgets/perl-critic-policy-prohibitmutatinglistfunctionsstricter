@@ -33,6 +33,7 @@ BackPAN
 backtick
 basename
 Baugh
+Bool
 bugtracker
 callee
 checksummed
@@ -196,6 +197,7 @@ sshd
 SSL
 stdin
 stdout
+Str
 Subclasses
 subclasses
 subdir
