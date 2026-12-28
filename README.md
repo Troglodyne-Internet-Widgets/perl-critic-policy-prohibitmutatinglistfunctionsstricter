@@ -4,7 +4,7 @@ Perl::Critic::Policy::ControlStructures::ProhibitMutatingListFunctionsStricter -
 
 # VERSION
 
-version 0.003
+version 0.004
 
 # DESCRIPTION
 
@@ -270,6 +270,12 @@ for my $object (@objects) { $object->save }    # OK!
 Those of the core policy, and `report_unresolved_calls`,
 `report_postfix_for_calls` and `allow_calls`.
 
+Returns a list of HashRef, one for each parameter.
+
+```perl
+my @parameters = $policy->supported_parameters();
+```
+
 ### default\_severity
 
 ### default\_themes
@@ -280,12 +286,28 @@ Those of the core policy.
 
 ### initialize\_if\_enabled
 
-What the core policy does, and registers what this policy needs from each file
-of a distribution with [Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution): the package subs that
-change `$_`, and all the package subs.  A lexical sub is left out, because no
-other file can call it.
+What the core policy does, and registers `sub_names_in` with
+[Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution), which calls it for each file of a distribution.
+
+Returns Bool, what the core policy returns: true to keep the policy.
+
+```perl
+my $enabled = $policy->initialize_if_enabled($config);
+```
 
 ### violates
+
+The violations of the core policy.  If it finds none, a violation for a list
+function whose block or expression changes `$_`, directly or through a sub
+that it calls.  With `report_unresolved_calls` or `report_postfix_for_calls`,
+also a violation for a call that this policy cannot read.
+
+Returns a list of Perl::Critic::Violation objects, which is empty when there is
+nothing to report.
+
+```perl
+my @violations = $policy->violates( $elem, $doc );
+```
 
 ### first\_call
 
@@ -299,6 +321,8 @@ that this policy cannot read, and is not in `allow_calls`.  With
 inside an element of `@owned`, from `topic_owned_in`, counts.  `$known` is
 from `known_subs`.
 
+Returns a PPI::Token object, or an empty list when no token is such a call.
+
 ### is\_unsafe\_call
 
 ```perl
@@ -309,6 +333,8 @@ Whether a token calls a sub or method that `first_call` counts: one that this
 policy cannot read and `allow_calls` does not name, or, with
 `$mutating_too`, a sub that changes `$_`.  A builtin is not a call.
 
+Returns Bool.
+
 ### known\_subs
 
 The subs of a document and of the rest of its distribution, for
@@ -317,6 +343,17 @@ The subs of a document and of the rest of its distribution, for
 the full names under `remote`, and the part after the last `::` of each full
 name under `bare`.  Worked out once for each document, since `violates` is
 called once for each word.
+
+The names in the document come from `sub_names_in`.  For the document that
+["use\_document" in Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution#use_document) holds, they come from what the
+collector kept, through ["collected\_from" in Perl::Critic::Distribution](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADistribution#collected_from), so the
+document is not walked again.
+
+Returns HashRef, with `packages`, `mutating` and `defined`.
+
+```perl
+my $known = $policy->known_subs($doc);
+```
 
 ## FUNCTIONS
 
@@ -330,6 +367,8 @@ my $earlier = precedes( $elem, $mark );
 
 Whether `$elem` starts before `$mark` in the document.
 
+Returns Bool.
+
 ### is\_inside
 
 ```perl
@@ -338,6 +377,8 @@ my $inside = is_inside( $elem, \%by_address );
 
 Whether `$elem`, or a node around it, is in a hash keyed by the address of
 each element.
+
+Returns Bool.
 
 ### calls\_sub\_in
 
@@ -349,10 +390,45 @@ Whether a call of `$name` at `$elem` runs a sub of a set from `known_subs`:
 one of the document by its name, or one of the distribution by its full name,
 where a bare name is in the package of `$elem`.
 
+Returns Bool.
+
 ### postfix\_statement
+
+```perl
+my $statement = postfix_statement($elem);
+```
 
 The statement of `$elem`, when `$elem` is the `for` or `foreach` of a
 postfix `for`.
+
+Returns a PPI::Statement object, or an empty list for any other element.
+
+### sub\_names\_in
+
+```perl
+my $names = sub_names_in($doc);
+```
+
+The names of the subs of a [Perl::Critic::Document](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADocument), as plain data that JSON
+can hold, for `known_subs` and for the collector.  The other files of a
+distribution can call a package sub, but not a lexical one:
+
+```perl
+{
+    mutating_subs => [ $full_name, ... ],    # the package subs that change $_
+    subs          => [ $full_name, ... ],    # all the package subs
+    lexical_subs  => [ $full_name, ... ],    # the lexical subs
+    local => {
+        mutating => [ $name, ... ],          # as the document names them
+        defined  => [ $name, ... ],
+    },
+}
+```
+
+`local` has every sub that changes `$_`, and every sub, by the name in its
+statement, lexical subs as well.
+
+Returns HashRef, as above.
 
 ### subs\_in
 
@@ -363,6 +439,8 @@ my @found = subs_in( $doc, packages_in($doc) );
 Each sub of a [Perl::Critic::Document](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADocument) that has a body, as a pair of its
 statement and its full name.
 
+Returns a list of ArrayRef, each `[ $statement, $full_name ]`.
+
 ### mutating\_subs\_in
 
 ```perl
@@ -372,9 +450,17 @@ my @found = mutating_subs_in( $doc, packages_in($doc) );
 Each sub of a [Perl::Critic::Document](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADocument) that changes `$_`, as a pair of its
 statement and its full name.  ["A sub that changes $\_"](#a-sub-that-changes-_) says which.
 
+Returns a list of ArrayRef, each `[ $statement, $full_name ]`.
+
 ### own\_topic\_removed
 
+```perl
+my $copy = own_topic_removed($block);
+```
+
 A copy of a block without the parts that `topic_owned_in` finds.
+
+Returns a PPI::Structure::Block object, the copy.
 
 ### topic\_owned\_in
 
@@ -390,6 +476,8 @@ function is the caller's, because perl evaluates it before it aliases `$_`.
 The list functions are those of the core's `list_funcs` unless
 `\%list_functions` names others.
 
+Returns a list of PPI::Element objects.
+
 ### expression\_of
 
 ```perl
@@ -400,18 +488,33 @@ The parts of the expression of `map EXPR, LIST` or `grep EXPR, LIST`, when
 `$elem` is its `map` or `grep`, up to the comma before the list.  None for
 the block form, or for any other word.
 
+Returns a list of PPI::Element objects, which is empty when there is no such
+expression.
+
 ### is\_sub\_header
+
+```perl
+my $header = is_sub_header($elem);
+```
 
 Whether an element is one of those that [PPI](https://metacpan.org/pod/PPI) puts between the word
 `sub` of an anonymous sub and its block: a signature or a prototype, which it
 gives as a [PPI::Token::Prototype](https://metacpan.org/pod/PPI%3A%3AToken%3A%3APrototype), and the `:` and [PPI::Token::Attribute](https://metacpan.org/pod/PPI%3A%3AToken%3A%3AAttribute)
 of each attribute, with a signature after them as a [PPI::Structure::List](https://metacpan.org/pod/PPI%3A%3AStructure%3A%3AList).
 
+Returns Bool.
+
 ### mutates\_topic
+
+```perl
+my $mutates = mutates_topic( $block, $doc );
+```
 
 Whether a block changes `$_`: the core policy's test, and `chomp;` or
 `chop;`, which it misses.  `$doc` is a [Perl::Critic::Document](https://metacpan.org/pod/Perl%3A%3ACritic%3A%3ADocument), which the
 core test reads a regular expression with.
+
+Returns Bool.
 
 ### aliased\_statements
 
@@ -423,15 +526,40 @@ The statements at the top level of a block, up to and with the first that
 says `local $_`.  The statements after it run with a `$_` of the block's
 own.
 
+Returns a list of PPI::Statement objects.
+
+### localizes\_topic
+
+```perl
+my $localizes = localizes_topic($statement);
+```
+
+Whether a statement says `local $_`.  It is not a call of a list function, so
+that its caller can say it inside the block of one.
+
+Returns Bool.
+
 ### chops\_topic
+
+```perl
+my $chops = chops_topic($block);
+```
 
 Whether a block calls `chop` or `chomp` with no argument, including one that
 ends its statement, as `chomp;`.
 
+Returns Int, the count of such calls, which is true when there is one.
+
 ### packages\_in
+
+```perl
+my $packages = packages_in($ppi);
+```
 
 The `package` statements of a document, in order, for `package_at`.  A
 document is searched once, and not once for each element.
+
+Returns ArrayRef of PPI::Statement::Package objects.
 
 ### package\_at
 
@@ -442,10 +570,12 @@ my $package = package_at( $elem, packages_in($ppi) );
 The package that an element is in: that of the block of a `package NAME { }`
 around it, or else that of the last `package NAME;` before it, or `main`.
 
+Returns Str, the name of the package.
+
 # BUGS
 
 Please report any bugs or feature requests on the bugtracker website
-[https://github.com/teodesian/perl-critic-policy-prohibitmutatinglistfunctionsstricter/issues](https://github.com/teodesian/perl-critic-policy-prohibitmutatinglistfunctionsstricter/issues)
+[https://github.com/Troglodyne-Internet-Widgets/perl-critic-policy-prohibitmutatinglistfunctionsstricter/issues](https://github.com/Troglodyne-Internet-Widgets/perl-critic-policy-prohibitmutatinglistfunctionsstricter/issues)
 
 When submitting a bug or request, please include a test-file or a
 patch to an existing test-file that illustrates the bug or desired
@@ -457,9 +587,11 @@ Current Maintainers:
 
 - George S. Baugh <george@troglodyne.net>
 
-# CONTRIBUTOR
+# CONTRIBUTORS
 
-troglodyne-bot <morpheus@troglodyne.net>
+- troglodyne-bot <morpheus@troglodyne.net>
+- troglodyne-bot <troglodyne-bot@users.noreply.github.com>
+- troglodyne-robot <trogbot@troglodyne.net>
 
 # COPYRIGHT AND LICENSE
 
@@ -471,8 +603,10 @@ in the Software without restriction, including without limitation the rights
 to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
+
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
+
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
