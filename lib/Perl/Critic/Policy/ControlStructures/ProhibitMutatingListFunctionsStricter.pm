@@ -288,7 +288,7 @@ Readonly::Hash my %LOOP          => map { $_ => 1 } qw{ for foreach };
 Readonly::Hash my %LIST_FUNCTION => map { $_ => 1 } split m/\s+/xs, ( first { $_->{name} eq 'list_funcs' } $CORE->supported_parameters )->{default_string};
 
 # Change it when what the collector returns changes shape.
-Readonly::Scalar my $DATA_FORMAT => 2;
+Readonly::Scalar my $DATA_FORMAT => 3;
 
 # The definition of what changes $_ is the core policy's, in a sub that it does
 # not export.  Said at load, not at the first file.
@@ -345,10 +345,8 @@ Those of the core policy.
 
 =head3 initialize_if_enabled
 
-What the core policy does, and registers what this policy needs from each file
-of a distribution with L<Perl::Critic::Distribution>: the package subs that
-change C<$_>, and all the package subs.  A lexical sub is left out, because no
-other file can call it.
+What the core policy does, and registers C<sub_names_in> with
+L<Perl::Critic::Distribution>, which calls it for each file of a distribution.
 
 =cut
 
@@ -365,13 +363,8 @@ sub initialize_if_enabled {
         name    => __PACKAGE__,
         version => join( q{/}, $DATA_FORMAT, $CORE->VERSION, Perl::Critic::Distribution->stamp(__FILE__) // q{} ),
         collect => sub {
-            my ($ppi)    = @_;
-            my $doc      = Perl::Critic::Document->new( -source => $ppi );
-            my $packages = packages_in($doc);
-            return {
-                mutating_subs => [ map { local ($_) = $_; $_->[1] } grep { local ($_) = $_; !$_->[0]->type } mutating_subs_in( $doc, $packages ) ],
-                subs          => [ map { local ($_) = $_; $_->[1] } grep { local ($_) = $_; !$_->[0]->type } subs_in( $doc, $packages ) ],
-            };
+            my ($ppi) = @_;
+            return sub_names_in( Perl::Critic::Document->new( -source => $ppi ) );
         },
     );
     return $enabled;
@@ -501,6 +494,11 @@ the full names under C<remote>, and the part after the last C<::> of each full
 name under C<bare>.  Worked out once for each document, since C<violates> is
 called once for each word.
 
+The names in the document come from C<sub_names_in>.  For the document that
+L<Perl::Critic::Distribution/use_document> holds, they come from what the
+collector kept, through L<Perl::Critic::Distribution/collected_from>, so the
+document is not walked again.
+
 =cut
 
 sub known_subs {
@@ -511,16 +509,19 @@ sub known_subs {
     my $last = $self->{_known};
     return $last->{subs} if $last && Scalar::Util::refaddr( $last->{doc} ) == Scalar::Util::refaddr($doc);
 
-    my $packages = packages_in($doc);
-    my @here     = subs_in( $doc, $packages );
+    my $filename = $doc->filename;
+    my $dist     = defined $filename && Perl::Critic::Distribution->for_file($filename);
+    my $here     = ( $dist && $dist->collected_from( __PACKAGE__, $doc ) ) || sub_names_in($doc);
     my %subs     = (
-        packages => $packages,
-        mutating => { local => { map { local ($_) = $_; ( $_->[0]->name => 1 ) } mutating_subs_in( $doc, $packages ) }, remote => {} },
-        defined  => { local => { map { local ($_) = $_; ( $_->[0]->name => 1 ) } @here }, remote => { map { ( $_->[1] => 1 ) } @here } },
+        packages => packages_in($doc),
+        mutating => { local => { map { ( $_ => 1 ) } @{ $here->{local}{mutating} } }, remote => {} },
+        defined  => {
+            local  => { map { ( $_ => 1 ) } @{ $here->{local}{defined} } },
+            remote => { map { ( $_ => 1 ) } @{ $here->{subs} }, @{ $here->{lexical_subs} } },
+        },
     );
 
-    my $filename = $doc->filename;
-    if ( my $dist = defined $filename && Perl::Critic::Distribution->for_file($filename) ) {
+    if ($dist) {
         foreach my $file ( values %{ $dist->collected(__PACKAGE__) } ) {
             $subs{mutating}{remote}{$_} = 1 for @{ $file->{mutating_subs} };
             $subs{defined}{remote}{$_}  = 1 for @{ $file->{subs} };
@@ -604,6 +605,46 @@ sub postfix_statement {
     return if !$statement || !$statement->isa('PPI::Statement') || $statement->isa('PPI::Statement::Compound');
     return if $statement->schild(0) == $elem;
     return $statement;
+}
+
+=head3 sub_names_in
+
+    my $names = sub_names_in($doc);
+
+The names of the subs of a L<Perl::Critic::Document>, as plain data that JSON
+can hold, for C<known_subs> and for the collector.  The other files of a
+distribution can call a package sub, but not a lexical one:
+
+    {
+        mutating_subs => [ $full_name, ... ],    # the package subs that change $_
+        subs          => [ $full_name, ... ],    # all the package subs
+        lexical_subs  => [ $full_name, ... ],    # the lexical subs
+        local => {
+            mutating => [ $name, ... ],          # as the document names them
+            defined  => [ $name, ... ],
+        },
+    }
+
+C<local> has every sub that changes C<$_>, and every sub, by the name in its
+statement, lexical subs as well.
+
+=cut
+
+sub sub_names_in {
+    my ($doc) = @_;
+
+    my $packages = packages_in($doc);
+    my @subs     = subs_in( $doc, $packages );
+    my @mutating = mutating_subs_in( $doc, $packages );
+    return {
+        mutating_subs => [ map { local ($_) = $_; $_->[1] } grep { local ($_) = $_; !$_->[0]->type } @mutating ],
+        subs          => [ map { local ($_) = $_; $_->[1] } grep { local ($_) = $_; !$_->[0]->type } @subs ],
+        lexical_subs  => [ map { local ($_) = $_; $_->[1] } grep { local ($_) = $_; $_->[0]->type } @subs ],
+        local         => {
+            mutating => [ map { local ($_) = $_; $_->[0]->name } @mutating ],
+            defined  => [ map { local ($_) = $_; $_->[0]->name } @subs ],
+        },
+    };
 }
 
 =head3 subs_in
